@@ -1,9 +1,11 @@
 Breakpoint 1 at 0x3cf8e2: file /home/wudiergouzi/qemu-4.1.1/target/riscv/cpu_helper.c, line 507.
 Breakpoint 2 at 0x3cde7d: file /home/wudiergouzi/qemu-4.1.1/target/riscv/op_helper.c, line 76.
+Breakpoint 3 at 0x3cb4a2: file /home/wudiergouzi/qemu-4.1.1/target/riscv/insn_trans/trans_privileged.inc.c, line 24.
+Breakpoint 4 at 0x3cb53f: file /home/wudiergouzi/qemu-4.1.1/target/riscv/insn_trans/trans_privileged.inc.c, line 46.
 [Thread debugging using libthread_db enabled]
 Using host libthread_db library "/usr/lib/x86_64-linux-gnu/libthread_db.so.1".
-[New Thread 0x7ffff77ff6c0 (LWP 2581)]
-[New Thread 0x7ffff4dff6c0 (LWP 2582)]
+[New Thread 0x7ffff77ff6c0 (LWP 3136)]
+[New Thread 0x7ffff4dff6c0 (LWP 3137)]
 
 OpenSBI v0.4 (Jul  2 2019 11:53:53)
    ____                    _____ ____ _____
@@ -37,10 +39,10 @@ DTB init completed
 
 Special kernel symbols:
   entry  0xc020004a (virtual)
-  etext  0xc02057de (virtual)
-  edata  0xc029be40 (virtual)
-  end    0xc02a02e8 (virtual)
-Kernel executable memory footprint: 641KB
+  etext  0xc0205b6e (virtual)
+  edata  0xc02a6278 (virtual)
+  end    0xc02aa720 (virtual)
+Kernel executable memory footprint: 682KB
 memory management: default_pmm_manager
 check_alloc_page() succeeded!
 check_pgdir() succeeded!
@@ -50,81 +52,68 @@ kmalloc_init() succeeded!
 check_vma_struct() succeeded!
 check_vmm() succeeded.
 ++ setup timer interrupts
+[Switching to Thread 0x7ffff4dff6c0 (LWP 3137)]
+HOST TCG: translating SRET at 0xffffffffc0200d9e
 kernel_execve: pid = 2, name = "hello".
-[Switching to Thread 0x7ffff4dff6c0 (LWP 2582)]
 HOST SRET: priv=1 sepc=0x800020 mstatus=0x8000000000046020
+HOST TCG: translating user ECALL at 0x8000a2
 HOST ECALL: priv=0 pc=0x8000a2 syscall=30
 HHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 eHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 lHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
-HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 lHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 oHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
-HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
  HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 wHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
-HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 oHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 rHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 lHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 dHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 !HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
-HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 !HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 .HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
-HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 
-HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 IHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
  HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
-HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 aHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 mHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
-HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
  HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 pHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 rHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 oHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
-HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 cHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 eHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 sHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
-HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 sHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
  HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 2HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
-HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 .HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 
 HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
-HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 hHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 eHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
-HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 lHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 lHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
-HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 oHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
  HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 pHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 aHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
+sHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
+sHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
-sHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
-sHOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 .HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 
 HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
-HOST SRET: priv=1 sepc=0x8000a6 mstatus=0x8000000000046020
 all user-mode processes have quit.
 init check memory pass.
-[Thread 0x7ffff4dff6c0 (LWP 2582) exited]
-[Thread 0x7ffff7ad81c0 (LWP 2578) exited]
-[Thread 0x7ffff77ff6c0 (LWP 2581) exited]
-[New process 2578]
-[Inferior 1 (process 2578) exited normally]
+[Thread 0x7ffff4dff6c0 (LWP 3137) exited]
+[Thread 0x7ffff7ad81c0 (LWP 3133) exited]
+[Thread 0x7ffff77ff6c0 (LWP 3136) exited]
+[New process 3133]
+[Inferior 1 (process 3133) exited normally]

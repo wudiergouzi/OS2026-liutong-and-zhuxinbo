@@ -409,7 +409,9 @@ int do_wait(int pid, int *code_store) {
             if(pid!=0 && p->pid!=pid) continue;
             found=1;
             if(p->state==PROC_ZOMBIE) {
-                if(code_store) *code_store=p->exit_code;
+                if(code_store && !copy_to_user(current->mm,code_store,&p->exit_code,sizeof(int))) {
+                    local_intr_restore(flag);return -E_NO_MEM;
+                }
                 unhash_proc(p);remove_links(p);put_kstack(p);kfree(p);
                 local_intr_restore(flag);return 0;
             }

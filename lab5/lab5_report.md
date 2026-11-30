@@ -60,7 +60,7 @@ syscall 检查编号范围和分发表空洞，非法编号返回 -E_INVAL；合
 
 sys_exit/fork/wait/exec/yield/kill 分别转发进程管理接口；sys_getpid 返回当前 PID；sys_putc 输出一个字符；sys_pgdir 遍历当前 VMA，打印有效用户页映射及权限。
 
-用户指针通过 user_mem_check 检查地址加法溢出、用户区间、VMA 读写权限和真实 PTE 的 V/U/读写位。对栈保护页的访问不会仅因落在栈 VMA 内就被接受。
+用户指针通过 user_mem_check 检查地址加法溢出、用户区间、VMA 读写权限和真实 PTE 的 V/U/读写或 COW 位。逻辑可写检查不直接修改 PTE；copy_to_user 在实际写入前分离 COW 页。对栈保护页的访问不会仅因落在栈 VMA 内就被接受。
 
 ### spec
 
@@ -114,7 +114,7 @@ do_execve 先保存名称；若 ELF 来自旧用户空间，先复制到内核�
 
 do_fork 分配 PCB 和内核栈，设置父进程，调用 copy_mm/copy_thread，然后在关闭本地中断的临界区内分配 PID、登记哈希与进程树、唤醒子进程。
 
-copy_mm 对内核线程保持 mm=NULL；CLONE_VM 路径共享 mm 并增加引用计数；普通 fork 新建根页表，通过 dup_mmap 复制 VMA，通过 copy_range 为每个有效用户页分配新物理页并复制内容。失败时释放新 mm 的已建映射和页表。
+copy_mm 对内核线程保持 mm=NULL；CLONE_VM 路径共享 mm 并增加引用计数；普通 fork 新建根页表，通过 dup_mmap 复制 VMA，通过 copy_range 共享用户物理页。原本可写的页清除父子 PTE_W 并设置 PTE_COW，真正只读页不设置 COW。写缺页时再复制。失败时释放新 mm 的已建映射和页表；父页可能保留引用数为 1 的 COW 标记，后续写入可无分配恢复写权限。
 
 copy_thread 复制父进程 Trap frame 到子内核栈，设置子 a0=0、用户 sp 保持传入值，context.ra=forkret。子进程首次调度后沿 Trap 返回路径，从父 ecall 后的位置继续。
 
@@ -122,12 +122,12 @@ copy_thread 复制父进程 Trap frame 到子内核栈，设置子 a0=0、用户
 
 - 输入：clone 标志、栈指针、父现场。
 - 输出：父进程返回新 PID，子进程返回 0。
-- 约束：普通 fork 的可写数据页必须独立；子进程可调度前资源全部就绪；失败不发布半初始化 PCB。
+- 约束：普通 fork 的写入结果必须隔离，首次写入前允许共享只读 COW 页；子进程可调度前资源全部就绪；失败不发布半初始化 PCB。
 - 验收：forktest、多层 forktree、自定义 isolation 的父子数据隔离和重复创建回收。
 
 ### prompt
 
-“实现 do_fork→copy_mm→dup_mmap→copy_range。普通 fork 深复制用户物理页，CLONE_VM 维护共享 mm 引用。保持 VMA 地址与权限，设置子返回值为零，登记父子/兄弟关系，所有内存不足路径回滚。不要用共享页冒充普通 fork。”
+“实现 do_fork→copy_mm→dup_mmap→copy_range。普通 fork 使用带软件标志的 COW 共享页，写缺页后按引用数分离；CLONE_VM 共享 mm。保持 VMA 的原始权限，真正只读页不得变为可写，设置子返回值为零，登记父子/兄弟关系，所有内存不足路径保持有效状态。”
 
 ## 8. 功能模块四：退出、等待、终止与让出
 
@@ -135,7 +135,7 @@ copy_thread 复制父进程 Trap frame 到子内核栈，设置子 a0=0、用户
 
 do_exit 禁止 idle/init 退出。先切换到 boot 页表，再减少 mm 引用；最后一个使用者负责释放用户页面、中间页表、根页表和 mm。随后保存退出码、标记僵尸、通知等待的父进程，把子进程转交 init，并调度出去。
 
-do_wait 支持指定子 PID 或 PID=0 的任意子进程。先检查退出码存放地址；找到僵尸后复制退出码、删除哈希和父子链接、释放其内核栈与 PCB。若子进程未结束，则设置 PROC_SLEEPING/WT_CHILD 后调度；被唤醒后重新扫描。扫描与睡眠状态更新在同一关中断临界区完成，避免丢失唤醒。
+do_wait 支持指定子 PID 或 PID=0 的任意子进程。先检查退出码存放地址；找到僵尸后通过支持 COW 的 copy_to_user 复制退出码、删除哈希和父子链接、释放其内核栈与 PCB。若子进程未结束，则设置 PROC_SLEEPING/WT_CHILD 后调度；被唤醒后重新扫描。扫描与睡眠状态更新在同一关中断临界区完成，避免丢失唤醒。
 
 do_kill 设置 PF_EXITING；若目标处于可中断等待，唤醒它。用户态 Trap 返回处检查退出标志并进入 do_exit，所以 kill 不是立即释放目标 PCB。do_yield 设置 need_resched，Trap 返回前进行调度。
 
@@ -171,6 +171,7 @@ testbss 编译时的越界警告来自课程故意进行的非法写测试，保
 ```sh
 make grade
 python3 tools/check_users.py
+python3 tools/check_cow.py
 make -j4 build-hello
 python3 tools/debug_syscall.py
 ```
@@ -204,7 +205,7 @@ tools/debug_syscall.py 让宿主 GDB 直接启动 QEMU，再由 gdb-multiarch �
 | U/S 态、ecall/sret | 特权分离与系统调用 | CPU 限制用户权限；软件维护 ABI、参数验证和现场。 |
 | proc_struct/context/tf | PCB 与上下文 | PCB 管理资源和关系；context 保存函数切换所需寄存器；tf 记录完整异常现场。 |
 | VMA 与 Sv39 页表 | 虚拟地址空间 | VMA 描述合法区间与权限，页表实现物理映射，两者必须一致。 |
-| 普通 fork 深复制 | 进程隔离 | 虚拟地址相同但物理页不同；真实系统通常用 COW 延迟复制。 |
+| fork 与 COW | 进程隔离及延迟复制 | fork 先共享只读页，首次写入才分配副本；隔离语义不要求从创建时就物理独立。 |
 | ELF 加载/BSS/栈 | 程序变成进程 | 链接布局转换为运行时映射；本实验没有磁盘文件读取和动态链接。 |
 | ZOMBIE、wait、孤儿收养 | 进程生命周期 | 执行终止与 PCB 回收分离，父进程获得退出结果。 |
 | 定时器与 need_resched | 抢占式调度 | 在用户态返回边界抢占，调度策略为简单循环选择。 |
@@ -225,10 +226,111 @@ tools/debug_syscall.py 让宿主 GDB 直接启动 QEMU，再由 gdb-multiarch �
 
 常见操作系统从文件系统按需读取程序，可能使用文件页缓存和缺页加载。本实验尚无文件系统，嵌入方式减少了磁盘、文件权限和缓存的依赖，因此更适合观察进程与 Trap 主线。
 
-### 可选 COW Challenge 的范围
+### COW Challenge：实现与接口
 
-本次基础实现使用物理页深复制，**没有实现可选 COW Challenge**。不能把共享 mm 或普通页复制称为 COW。
+新增 kern/mm/cow.c，在 Sv39 软件保留位中定义 PTE_COW=0x100。fork 复制 VMA 和页表，增加共享物理页引用；原本带 W 的页在父子两边清除 W 并设置 COW。已经是 COW 的页在嵌套 fork 时继续共享。真正只读页面共享但不带 COW。
 
-若扩展 COW，应把原本可写页标记为只读且带独立 COW 标志，增加引用计数；写缺页时，引用数大于 1 则分配并复制，等于 1 可恢复写权限。原本只读文本页不能因写缺页而获得写权限。父子映射变化后需正确刷新 TLB，退出时按引用释放。
+copy_range 先获取子页表项，再安装共享页，最后降级父映射并刷新 TLB。若中途内存不足，子地址空间通过既有清理路径释放。已经降级的父页保持合法；当引用归一时，下一次写入无需复制。
 
-状态可表示为“独占可写 → fork 后共享只读 COW → 某一方写入后独占可写”；真正只读页保持只读。Dirty COW 类问题提示：内核代写用户页也必须遵守 COW，不能通过物理别名绕过只读权限；并发解除映射、页固定与写入需要同步。本次没有构造漏洞复现，不报告该 Challenge 已完成。
+用户写触发 CAUSE_STORE_PAGE_FAULT 后，cow_resolve 检查 VMA 原本允许写、PTE 有 V/U/COW：
+
+1. 引用数大于 1：分配页、复制 4 KiB 内容、安装带 W 且无 COW 的私有映射，减少旧页引用并刷新 TLB。
+2. 引用数为 1：清除 COW、恢复 W、刷新 TLB，不分配新页。
+3. 分配失败：返回 -E_NO_MEM，原 PTE、引用数和内容保持不变。
+4. 真正只读、非法或缺失映射：返回错误，不增加写权限。
+
+成功处理后不修改 epc，让 CPU 重试原存储指令。共享只读文本页发生写入时终止故障进程。
+
+### COW 状态转换
+
+```mermaid
+stateDiagram-v2
+    state "独占可写：W=1，COW=0" as Writable
+    state "共享COW：W=0，COW=1，ref>1" as Shared
+    state "独占COW：W=0，COW=1，ref=1" as Last
+    state "真正只读：W=0，COW=0" as Readonly
+    state "解除映射" as Unmapped
+    Writable --> Shared: fork，增加引用并撤销W
+    Shared --> Shared: 嵌套fork或分配失败
+    Shared --> Writable: 本进程写入，复制并重映射
+    Shared --> Last: 其他映射退出或写入分离
+    Last --> Writable: 写入时原地恢复W
+    Last --> Shared: 再次fork
+    Readonly --> Readonly: fork共享，写入被拒绝
+    Writable --> Unmapped: exit/exec
+    Shared --> Unmapped: exit/exec，减少引用
+    Last --> Unmapped: exit/exec，最后引用释放
+    Readonly --> Unmapped: exit/exec，按引用释放
+```
+
+图中表示单个映射的状态；一个进程从 Shared 变为 Writable 时，其他映射仍引用原页，可能成为 Last。临时的测试 pin 也计入引用；只有最后一个引用消失才能归还物理页。
+
+### 内核写入与 Dirty COW 类问题
+
+[Dirty COW 项目说明](https://dirtycow.ninja/) 将 CVE-2016-5195 描述为私有只读映射的 COW 处理竞态。本实验没有文件页缓存、madvise 和 Linux 的 get_user_pages，无法声称完整复刻该 CVE。这里实现的是可重复的机制模型：内核若持有共享页的物理别名，并在映射已变化后继续向旧页写入，就可能绕过应有的 COW 隔离。
+
+测试位于 tools/test_cow.c，仅由 tools/check_cow.py 注入临时副本，无用户可调用的漏洞接口：
+
+- 创建两个独立 mm，令同一虚拟地址共享 PFN，验证 ref=2、W=0、COW=1。
+- 故意直接写共享页内核别名，证明另一映射也读到 99，输出 REPRODUCED。
+- 固定旧页引用，先让目标 mm 分离 COW，再用此前保存的旧别名写入。另一映射被修改，但目标的新私有页未变，复现“引用仍有效，但不再是应写目标”的确定性交错。
+- 恢复测试初值，使用修复后的 copy_to_user 写入目标 mm，验证另一映射维持 17、目标为 23。
+- 对 VM_READ 页面尝试 copy_to_user 和 cow_resolve，均被拒绝，内容不变。
+
+修复策略是让内核写入口重新检查当前 VMA/PTE，先分离所有需要写入的 COW 页，再针对当前 PTE 执行逐页拷贝。检查、解析 COW、重新取 PTE 和写入在同一关中断临界区完成；没有缓存一个未经重新验证的旧物理页指针。do_wait 的退出码输出也统一使用此接口，避免仅修复用户写缺页、遗漏内核代写。
+
+这在单核、内核不抢占的实验模型下关闭了测试中的交错窗口。它不声称能阻止任意内核代码主动写物理别名；生产多核系统需要页表锁、页固定生命周期和映射失效协议。
+
+### COW 测试结果
+
+运行 `python3 tools/check_cow.py`，会在临时副本内注入内核测试，再启动 cowtest 用户程序，拒绝 kernel/user panic 并检查全部标记。完整记录为 evidence/cow.log、cow-build.log、cow-check.log。
+
+| 检查 | 结果 |
+| --- | --- |
+| 父子 PFN 相同、引用与 COW 权限正确 | PASS |
+| 不安全物理别名写入造成跨映射修改 | REPRODUCED |
+| 固定旧页后映射分离，再写旧别名 | REPRODUCED |
+| 受检查的内核写入保持隔离 | PASS |
+| 耗尽所有空闲页时解析和 copyout 不破坏原页 | PASS |
+| 最后引用原地恢复 W，空闲页数不变 | PASS |
+| 真正只读页不可提权为可写 | PASS |
+| 所有页引用、用户页表及 mm 回收后页数恢复 | PASS |
+| 用户写入、嵌套 fork 隔离 | PASS |
+| wait 退出码跨两个 COW 页写入，其他子进程不受影响 | PASS |
+| 用户写只读代码页被终止，父进程可继续执行 | PASS |
+
+新增 COW spec：保持 fork 的父子隔离语义；共享阶段不复制物理页；只处理具备原始写权限的 COW 页；OOM 原映射不变；内核写入与用户写入使用同样隔离规则；退出释放与引用数一致。
+
+新增 COW prompt：“使用 Sv39 RSW 位区分 COW 和真正只读页，实现 fork 共享、用户写缺页分离、ref=1 原地恢复和 TLB 刷新；审计所有内核用户拷贝路径，加入跨页 copyout、嵌套 fork、耗尽物理页及旧物理别名故障注入测试。保持单核关中断事务，不把内存分配失败或只读文本错误处理为可写。”
+
+## 14. 双重 GDB：QEMU 源码与 TCG
+
+QEMU 4.1.1 的 target/riscv/insn_trans/trans_privileged.inc.c 中，trans_ecall 生成异常 helper 对应的 TCG 操作并结束当前 Translation Block；trans_sret 生成 gen_helper_sret，将其返回地址写入模拟 CPU 的 pc，并退出 TB。这些函数在指令翻译时执行，不代表每次执行客户机指令时都重新翻译。
+
+执行生成的宿主机器码后，ecall 触发异常退出，target/riscv/cpu_helper.c 的 riscv_cpu_do_interrupt 根据当前权限修正 ecall 原因号，并按 medeleg 判断是否委派 S 态。委派路径保存 sepc、scause、旧权限 SPP 和旧中断使能 SPIE，清 SIE，将 pc 指向 stvec，切换到 S 态。
+
+target/riscv/op_helper.c 的 helper_sret 检查当前权限及返回地址要求，从 SPP 取得目标权限，按 SPIE 更新中断状态，切换模拟 CPU 权限，并返回 sepc，供生成代码更新 pc。进入用户态的首次 sret 与系统调用返回使用同一硬件语义。
+
+TCG 把客户机 RISC-V 指令翻译为中间操作，再生成宿主 x86-64 代码；常用 TB 会缓存。宿主 GDB 在 trans_* 处观察的是翻译时刻，在 helper/异常处理函数处观察的是执行时刻。不能因为一次运行没再次进入翻译函数就认为指令没执行。
+
+Lab 2 双重 GDB 地址翻译实验同样处于这个体系：已翻译代码发起访存，软件 TLB 命中时走快路径，未命中才进入 riscv_cpu_tlb_fill/get_physical_address。TB 缓存的是代码翻译，TLB 缓存的是地址映射，二者用途不同；修改页表后 sfence.vma 主要维护地址翻译的一致性。
+
+本次脚本同时记录客户机 ecall 前、__alltraps 入口、系统调用处理后、sret 前、用户返回地址，以及宿主 trans_ecall/trans_sret 和异常执行 helper。脚本自行从 ELF 反汇编找到指令地址，避免硬编码地址随编译变化而失效。
+
+调试中发现 QEMU 4.1.1 的远程 GDB 不能读取新版 gdb-multiarch 请求的 sstatus 寄存器，返回错误 14；改为从内核 Trap frame 与宿主 env->mstatus 观察 CSR 状态。另一个现象是对 ecall 执行 si 会直接停在用户返回地址，跳过预期的异常入口；对 sret 单步也未获得预期停点。最终在异常入口和用户返回地址设置临时断点，配合宿主 helper 断点观察边界，避免依赖旧版单步实现。
+
+AI 协助排查过程：先根据报错判断是远程寄存器协议兼容问题，使用通用寄存器与软件保存现场替代；再根据 pc 已从 ecall 前移到返回地址、而宿主确实进入异常处理的证据，判断不能把一次 si 等同于只观察到一条客户机指令的全部中间状态；最后用跨边界临时断点验证。以上是实际交互思路的整理。
+
+## 15. 实验要求核对
+
+| 手册要求 | 实现或证据 |
+| --- | --- |
+| 继承 Lab 2/3/4 并扩展用户态 Trap 恢复 | PMM、调度、switch_to、SAVE_ALL/RESTORE_ALL |
+| 模块一：系统调用 | syscall.c、trap.c；课程注入测试 |
+| 模块二：首个用户进程、exec、ELF 加载、wait | proc.c；hello/testbss/badarg |
+| 模块三：fork、copy_mm、dup_mmap、copy_range | proc.c/vmm.c/pmm.c；forktest/isolation/cowtest |
+| 模块四：exit/yield/kill | proc.c；exit/yield/spin/waitkill |
+| Challenge 1：COW 代码、测试、状态转换、Dirty COW 类问题 | cow.c、test_cow.c、cowtest.c；本报告第 13 节 |
+| Challenge 2：预加载时机与常见 OS 区别 | 本报告第 13 节前半部分 |
+| GDB 分支：执行流程、源码、TCG、有趣细节、AI 排查 | debug_syscall.py、双 GDB 日志；第 10、14 节 |
+| Markdown 报告七项要求与分工 | 第 1～12 节及 COW 补充说明 |

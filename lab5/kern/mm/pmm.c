@@ -317,16 +317,20 @@ void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end) {
 
 //lab5 function3 2411526
 int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool share) {
-    assert(!share);
+    assert(!share); // CLONE_VM shares mm; ordinary fork uses page-level COW.
     for (;start<end;start+=PGSIZE) {
         pte_t *src=get_pte(from,start,0);
         if(src==NULL) {start=ROUNDUP(start+1,PTSIZE)-PGSIZE;continue;}
         if(!(*src&PTE_V)) continue;
-        struct Page *p=alloc_page();
-        if(!p) return -E_NO_MEM;
-        memcpy(page2kva(p),page2kva(pte2page(*src)),PGSIZE);
-        int ret=page_insert(to,p,start,*src & PTE_USER);
-        if(ret) {free_page(p);return ret;}
+        // Allocate destination tables before modifying the parent's PTE.
+        pte_t *dst=get_pte(to,start,1);
+        if(!dst) return -E_NO_MEM;
+        uint32_t perm=*src & (PTE_USER|PTE_A|PTE_D|PTE_COW);
+        if(perm&PTE_W) perm=(perm&~PTE_W)|PTE_COW;
+        int ret=page_insert(to,pte2page(*src),start,perm);
+        if(ret) return ret;
+        *src=(*src&~(PTE_W|PTE_COW))|(perm&PTE_COW);
+        tlb_invalidate(from,start);
     }
     return 0;
 }

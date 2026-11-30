@@ -1,17 +1,38 @@
 The target architecture is set to "riscv:rv64".
 0x0000000000001000 in ?? ()
-Breakpoint 1 at 0xffffffffc0200b86: exception_handler. (2 locations)
+add symbol table from file "obj/__user_hello.out"
+Temporary breakpoint 1 at 0x8000a2: file user/libs/syscall.c, line 19.
 
-Breakpoint 1.1, exception_handler (tf=0xffffffffc04e7d80) at kern/trap/trap.c:108
-warning: Source file is more recent than executable.
+Temporary breakpoint 1, 0x00000000008000a2 in syscall (num=num@entry=30) at user/libs/syscall.c:19
+19	    asm volatile (
+GUEST BEFORE ECALL: pc=0x8000a2 a0=30 a1=72
+=> 0x8000a2 <syscall+46>:	ecall
+Temporary breakpoint 2 at 0xffffffffc0200cd4: file kern/trap/trapentry.S, line 115.
+
+Temporary breakpoint 2, __alltraps () at kern/trap/trapentry.S:115
+115	    SAVE_ALL
+GUEST AFTER ECALL: pc=0xffffffffc0200cd4
+Breakpoint 3 at 0xffffffffc0200b86: file kern/trap/trap.c, line 108.
+
+Breakpoint 3, exception_handler (tf=0xffffffffc04f1d80) at kern/trap/trap.c:108
 108	    if(tf->cause==CAUSE_USER_ECALL) {tf->epc+=4;syscall();return;}
 GUEST ECALL: cause=8 epc=0x8000a2 a0=30 a1=72 status=0x8000000000046020
-   0x8000a2:	ecall
-Temporary breakpoint 2 at 0xffffffffc0200d18: file kern/trap/trapentry.S, line 124.
+   0x8000a2 <syscall+46>:	ecall
+Temporary breakpoint 4 at 0xffffffffc0200d44: file kern/trap/trapentry.S, line 124.
 
-Temporary breakpoint 2, __trapret () at kern/trap/trapentry.S:124
-warning: Source file is more recent than executable.
+Temporary breakpoint 4, __trapret () at kern/trap/trapentry.S:124
 124	    RESTORE_ALL
 GUEST AFTER DISPATCH: epc=0x8000a6 result=0
-/mnt/f/操作系统/OS2026-liutong-and-zhuxinbo/lab5/evidence/guest.gdb:15: Error in sourced command file:
+Temporary breakpoint 5 at 0xffffffffc0200d9e: file kern/trap/trapentry.S, line 126.
+
+Temporary breakpoint 5, __trapret () at kern/trap/trapentry.S:126
+126	    sret
+GUEST BEFORE SRET: pc=0xffffffffc0200d9e sepc=0x8000a6 sstatus=0x8000000000046020
+=> 0xffffffffc0200d9e <__trapret+90>:	sret
+Temporary breakpoint 6 at 0x8000a6: file user/libs/syscall.c, line 19.
+
+Temporary breakpoint 6, 0x00000000008000a6 in syscall (num=0, num@entry=30) at user/libs/syscall.c:19
+19	    asm volatile (
+GUEST AFTER SRET: pc=0x8000a6 result=0
+/mnt/f/操作系统/OS2026-liutong-and-zhuxinbo/lab5/evidence/guest.gdb:30: Error in sourced command file:
 Remote connection closed

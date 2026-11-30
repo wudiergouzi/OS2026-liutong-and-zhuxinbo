@@ -106,6 +106,12 @@ void interrupt_handler(struct trapframe *tf) {
 }
 void exception_handler(struct trapframe *tf) {
     if(tf->cause==CAUSE_USER_ECALL) {tf->epc+=4;syscall();return;}
+    if(tf->cause==CAUSE_STORE_PAGE_FAULT && current && current->mm &&
+       !trap_in_kernel(tf)) {
+        int ret=cow_resolve(current->mm,tf->tval);
+        if(ret==0) return; // Retry the faulting store; do not advance epc.
+        do_exit(ret);return;
+    }
     if(current && !trap_in_kernel(tf)) {do_exit(-E_KILLED);return;}
     print_trapframe(tf);panic("unexpected kernel exception");
 }

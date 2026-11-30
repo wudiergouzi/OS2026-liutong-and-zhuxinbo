@@ -246,11 +246,37 @@ bool copy_from_user(struct mm_struct *mm, void *dst, const void *src, size_t len
 
 bool copy_to_user(struct mm_struct *mm, void *dst, const void *src, size_t len)
 {
+    bool intr_flag;
+    local_intr_save(intr_flag);
     if (!user_mem_check(mm, (uintptr_t)dst, len, 1))
     {
+        local_intr_restore(intr_flag);
         return 0;
     }
-    memcpy(dst, src, len);
+    if (mm == NULL) {
+        memcpy(dst, src, len);
+        local_intr_restore(intr_flag);
+        return 1;
+    }
+    uintptr_t va=(uintptr_t)dst;
+    // Resolve every COW page before writing any bytes. A failure may privatize
+    // earlier pages, but leaves their contents unchanged.
+    for(uintptr_t a=ROUNDDOWN(va,PGSIZE);a<va+len;a+=PGSIZE) {
+        pte_t *pte=get_pte(mm->pgdir,a,0);
+        if((*pte&PTE_COW) && cow_resolve(mm,a)!=0) {
+            local_intr_restore(intr_flag);
+            return 0;
+        }
+    }
+    const char *in=src;
+    while(len) {
+        size_t n=PGSIZE-PGOFF(va);
+        if(n>len) n=len;
+        pte_t *pte=get_pte(mm->pgdir,va,0);
+        memcpy(page2kva(pte2page(*pte))+PGOFF(va),in,n);
+        va+=n;in+=n;len-=n;
+    }
+    local_intr_restore(intr_flag);
     return 1;
 }
 
@@ -371,7 +397,7 @@ bool user_mem_check(struct mm_struct *mm, uintptr_t addr, size_t len, bool write
         for (uintptr_t va=ROUNDDOWN(addr,PGSIZE);va<addr+len;va+=PGSIZE) {
             pte_t *pte=get_pte(mm->pgdir,va,0);
             if(!pte || !(*pte&PTE_V) || !(*pte&PTE_U) ||
-               !(*pte & (write ? PTE_W : PTE_R))) return 0;
+               !(*pte & (write ? (PTE_W|PTE_COW) : PTE_R))) return 0;
         }
         return 1;
     }

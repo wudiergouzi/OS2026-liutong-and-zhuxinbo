@@ -13,4 +13,18 @@ silent
 printf "HOST SRET: priv=%ld sepc=%#lx mstatus=%#lx\n", env->priv, env->sepc, env->mstatus
 continue
 end
+break trans_ecall if ctx->base.pc_next < 0x80000000
+commands
+silent
+printf "HOST TCG: translating user ECALL at %#lx\n", ctx->base.pc_next
+disable 3
+continue
+end
+break trans_sret
+commands
+silent
+printf "HOST TCG: translating SRET at %#lx\n", ctx->base.pc_next
+disable 4
+continue
+end
 run

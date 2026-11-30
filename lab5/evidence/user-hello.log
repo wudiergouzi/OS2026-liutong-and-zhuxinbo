@@ -74,10 +74,10 @@ DTB init completed
 
 Special kernel symbols:
   entry  0xc020004a (virtual)
-  etext  0xc0205ae2 (virtual)
-  edata  0xc029b990 (virtual)
-  end    0xc029fe38 (virtual)
-Kernel executable memory footprint: 640KB
+  etext  0xc0205e72 (virtual)
+  edata  0xc02a5d80 (virtual)
+  end    0xc02aa228 (virtual)
+Kernel executable memory footprint: 681KB
 memory management: default_pmm_manager
 check_alloc_page() succeeded!
 check_pgdir() succeeded!
