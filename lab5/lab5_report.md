@@ -2,7 +2,7 @@
 
 小组成员：刘通（2411526）、朱信博（2411339）。实验日期：2026-12-01。
 
-本报告依据课程提供的 Lab 5 初始代码和本地实验指导编写。代码由 AI 辅助实现，在 WSL 的 RISC-V 工具链、QEMU/OpenSBI 环境中实测。下面的 spec 和 prompt 是本次实现约束及提示内容的整理，不是历史对话的逐字记录。
+本报告依据课程提供的 Lab 5 初始代码和实验指导编写。我们使用 AI 辅助补全代码，再通过编译、课程测试和 GDB 调试检查结果。文中的 spec 和 prompt 整理了实现时采用的约束与提问思路，并非历史对话的逐字记录。2026 年 12 月 4 日又按演示视频在本机复现了一次系统调用及返回过程，截图见第 10 节。
 
 ## 1. 小组分工
 
@@ -160,43 +160,81 @@ do_kill 设置 PF_EXITING；若目标处于可中断等待，唤醒它。用户�
 | forktest 正常结束，但空闲页断言失败 | SLOB 小对象释放仅合并块，完整空闲页仍保留在堆内。增加 slob_trim，拆出对齐完整页并归还 PMM；保留前后残块，关中断维护链表。没有放宽内存守恒断言。 |
 | kmalloc 大块大小取整向下 | find_order 改为选择能够覆盖请求字节数的最小 2 的幂页数，避免 ELF 临时缓冲区越界。 |
 | divzero 输出 0 而非预期 -1 | `1/zero` 属于 C 未定义行为，优化器未保证生成除法。改测试为显式 divw 指令，保留原输出预期。RISC-V 整数除零返回全 1，不会触发除零异常。 |
-| 双 GDB 中 next 后 tf 不可见 | 优化代码把执行带入 syscall，局部变量作用域改变。先保存 GDB 便利变量 $saved_tf，再在 __trapret 停下比较返回现场。 |
+| 双 GDB 中 `next` 后无法读取 `tf` | 编译优化和函数调用改变了当前 GDB 栈帧。调试时先记下 Trap frame 地址，停在 `__trapret` 后通过该地址查看 `epc` 和 `a0`。 |
 
 testbss 编译时的越界警告来自课程故意进行的非法写测试，保留。divzero 原程序后续主动 panic 也保留；它是用户测试行为，不是内核 panic。
 
-## 10. 测试与可复现证据
+## 10. 测试与复现记录
 
-环境：WSL，riscv64-unknown-elf-gcc，系统 qemu-system-riscv64/OpenSBI；双 GDB 使用本机已有的带调试信息 QEMU 4.1.1 和其匹配固件。
+这里分开记录课程测试和双 GDB 调试。前一组结果来自仓库已有日志；后一组是 2026 年 12 月 4 日参照演示视频，在这台电脑的 WSL 中重新操作并截取的终端画面。两组证据使用的 QEMU 版本不同，不能混作同一次运行。
+
+### 课程测试与额外测试
+
+此前在 WSL 的 RISC-V 工具链和 QEMU/OpenSBI 环境中执行了：
 
 ```sh
 make grade
 python3 tools/check_users.py
 python3 tools/check_cow.py
-make -j4 build-hello
-python3 tools/debug_syscall.py
 ```
 
-课程评分保留测试断言和预期标记，适配运行器为 `-kernel` 引导、等待 SBI 正常关机、45 秒超时；不再依赖旧版 readline 监控断点。测试在临时副本注入，主目录不加入评分 hook。除上文明确说明的 divzero 指令修正外，课程用户测试未更改。
+课程评分保留原有断言和预期标记，运行器改用 `-kernel` 引导并等待 SBI 正常关机，超时设为 45 秒。注入测试在临时副本中运行，仓库代码不加入评分 hook。除第 9 节说明的 divzero 测试修正外，课程用户测试未改动。
 
-13 项课程用户测试：badsegment、divzero、softint、faultread、faultreadkernel、hello、testbss、pgdir、yield、badarg、exit、spin、forktest。评分结果见 evidence/grade.log：**130/130**。
+`evidence/grade.log` 记录了 13 项课程用户测试（badsegment、divzero、softint、faultread、faultreadkernel、hello、testbss、pgdir、yield、badarg、exit、spin、forktest），总分 **130/130**。额外的 isolation 检查父子写时复制与重复 wait；waitkill 检查等待进程被终止后的唤醒和孤儿收养；forktree 检查多层 fork、收养及物理页回收。相关日志均在 `evidence/`。这些是已有测试记录，本次截图复现没有重新运行整套评分。
 
-额外测试：
+### 按视频顺序复现系统调用与返回
 
-- isolation：父子初值相同，子写 99 后父值仍为 17；退出码 37；重复 wait 返回错误；64 次创建、退出、回收。
-- waitkill：终止处于等待中的父进程，子进程重新收养，继续终止自旋子进程。
-- forktree：多层创建、父先退出、孤儿收养，最终页数恢复。字符输出可能交错，因为一次 cprintf 会发起多次字符系统调用。
+本次使用 WSL 中的 QEMU 10.2.1、GDB 17.1 和 gdb-multiarch 17.1。QEMU 可执行文件已去掉源码调试信息，所以宿主 GDB 可以在 `riscv_cpu_do_interrupt` 和 `helper_sret` 的函数符号停下，但调用栈中会出现 `??`，不能据此声称本次单步看到了 QEMU 的 C 源码行。仓库已有的 `host-gdb.log`、`guest-gdb.log` 和 `tools/debug_syscall.py` 对应此前带调试信息的 QEMU 4.1.1；脚本里的 QEMU 绝对路径在当前 WSL 不存在，因此这次采用手动双 GDB 调试。
 
-所有额外测试都要求 QEMU 正常退出、预期成功标记、内存守恒标记，并拒绝 kernel panic/user panic。日志保存在 evidence/。
+先在 Lab 5 目录执行 `make -j4 build-hello`。终端 A 用宿主 GDB 启动 QEMU，`-S` 让模拟器等待客户机 GDB：
 
-### 双重 GDB 分支任务
+```sh
+gdb -q --args /usr/bin/qemu-system-riscv64 \
+  -machine virt -nographic -bios default \
+  -kernel bin/ucore.img -S -gdb tcp::1235
+# 进入宿主 GDB 后执行：run
+```
 
-tools/debug_syscall.py 让宿主 GDB 直接启动 QEMU，再由 gdb-multiarch 连接客户机 1235 端口，避免 ptrace 附加权限问题。工具路径对应当前本机，其他机器需要调整 QEMU 调试版路径。
+终端 B 进入同一 Lab 5 目录后启动客户机 GDB：
 
-实际捕获：用户 ecall 地址为 0x8000a2，cause=8，a0=30（SYS_putc），a1=72（字符 H）。在异常返回前 epc=0x8000a6，a0=0，说明调用已执行，返回地址推进了 4 字节。
+```sh
+gdb-multiarch -q bin/kernel
+# 以下命令在客户机 GDB 中逐条执行
+set confirm off
+set architecture riscv:rv64
+target remote localhost:1235
+add-symbol-file obj/__user_hello.out
+break user/libs/syscall.c:19
+continue
+```
 
-宿主断点位于 riscv_cpu_do_interrupt 和 helper_sret：前者记录 priv=0 的用户 ecall，后者记录从 S 态恢复用户地址 sepc 的路径。对应 evidence/host-gdb.log 与 evidence/guest-gdb.log。SBI 关机后客户机 GDB 提示 Remote connection closed，宿主记录 inferior 正常退出。
+用户程序 ELF 被嵌入内核镜像，但用户符号不包含在 `bin/kernel` 的符号表里，所以需要 `add-symbol-file`。在 `syscall` 停下后，用 `disassemble syscall` 找到 `ecall` 的地址，设置 `tbreak *<ecall 地址>` 并继续。本次构建的地址是 `0x8000a2`；地址会随编译变化，复现时应以反汇编结果为准。停在该指令时，`a0=30`（`SYS_putc`），`a1=72`（字符 H）。
 
-用户 ELF 单独链接后作为二进制数据嵌入内核，因此仅加载 bin/kernel 不会自动得到用户程序符号；需要时可另用 `add-symbol-file obj/__user_hello.out`。本次客户机断点使用内核异常入口，并直接检查用户 ecall 指令。
+![客户机停在用户态 ecall，查看 pc、a0 和 a1](evidence/debug-live-01-ecall.png)
+
+客户机停在 `ecall` 时，从第三个 WSL 终端用 `pgrep -af '^/usr/bin/qemu-system-riscv64'` 找到正在运行的 QEMU PID，再执行 `kill -STOP <QEMU_PID>`，使宿主 GDB 返回提示符；在宿主 GDB 执行 `tbreak riscv_cpu_do_interrupt`、`signal 0`。其中 `signal 0` 表示继续 QEMU 而不把 SIGSTOP 交给它。再在客户机 GDB 设置 `tbreak __alltraps` 并 `continue`。宿主先命中 QEMU 异常处理函数；执行 `bt 5` 记录调用栈后继续，客户机便停在 `__alltraps`。
+
+![宿主 GDB 命中 QEMU 的 riscv_cpu_do_interrupt](evidence/debug-live-02-host-exception.png)
+
+客户机接着在 `exception_handler` 设置临时断点，查看 `tf->cause`、`tf->epc`、`tf->gpr.a0`、`tf->gpr.a1`。实际值依次为 8、`0x8000a2`、30、72：这是用户态 ecall，内核收到的编号和参数与调用前一致。
+
+![客户机异常处理函数读取 Trap frame](evidence/debug-live-03-trapframe.png)
+
+在 `__trapret` 停下时，读取本次 Trap frame，得到 `epc=0x8000a6`、`a0=0`。这说明 `ecall` 的返回地址向前移动了 4 字节，`SYS_putc` 返回成功。
+
+![__trapret 中的返回地址和返回值](evidence/debug-live-04-dispatch.png)
+
+随后在反汇编得到的 `sret` 地址设断点；本次为 `0xffffffffc0200d9e`。客户机停在 `sret` 后，按前述方法让宿主 GDB 暂停 QEMU，在宿主设置 `tbreak helper_sret` 并 `signal 0`。客户机再对 `0x8000a6` 设临时断点并继续，宿主确实命中 `helper_sret`。
+
+![客户机停在 sret，同时宿主命中 helper_sret](evidence/debug-live-05-sret.png)
+
+宿主继续后，客户机停在用户态 `0x8000a6`，`a0=0`，而 `a1` 仍为 72。这里同时验证了返回目标地址和系统调用返回值，单看 `__trapret` 尚不能证明处理器已经回到用户程序。
+
+![客户机返回用户程序，核对 pc 和 a0](evidence/debug-live-06-user-return.png)
+
+删除持续生效的用户库断点并继续，程序打印 `hello pass.`、`init check memory pass.`，宿主 GDB 显示 QEMU 正常退出。以下截图与前面的截图一样，均为本机 Windows Terminal 的实际屏幕画面。
+
+![hello 运行完成，QEMU 正常退出](evidence/debug-live-07-finish.png)
 
 ## 11. 实验知识点与 OS 原理对应
 
@@ -305,17 +343,19 @@ stateDiagram-v2
 
 ## 14. 双重 GDB：QEMU 源码与 TCG
 
-QEMU 4.1.1 的 target/riscv/insn_trans/trans_privileged.inc.c 中，trans_ecall 生成异常 helper 对应的 TCG 操作并结束当前 Translation Block；trans_sret 生成 gen_helper_sret，将其返回地址写入模拟 CPU 的 pc，并退出 TB。这些函数在指令翻译时执行，不代表每次执行客户机指令时都重新翻译。
+仓库此前使用带调试信息的 QEMU 4.1.1 做过源码级调试，记录在 `evidence/host-gdb.log` 和 `evidence/guest-gdb.log`。结合该版源码，可以把客户机的一次 `ecall` 分成“翻译指令”和“执行指令”两段来理解。
 
-执行生成的宿主机器码后，ecall 触发异常退出，target/riscv/cpu_helper.c 的 riscv_cpu_do_interrupt 根据当前权限修正 ecall 原因号，并按 medeleg 判断是否委派 S 态。委派路径保存 sepc、scause、旧权限 SPP 和旧中断使能 SPIE，清 SIE，将 pc 指向 stvec，切换到 S 态。
+在 `target/riscv/insn_trans/trans_privileged.inc.c` 中，`trans_ecall` 生成触发异常的 TCG 操作并结束当前翻译块；`trans_sret` 生成 `gen_helper_sret`，随后更新模拟 CPU 的 PC。这些 `trans_*` 函数只在翻译时运行。已经翻译过的代码再次执行时，不一定再次进入它们。
 
-target/riscv/op_helper.c 的 helper_sret 检查当前权限及返回地址要求，从 SPP 取得目标权限，按 SPIE 更新中断状态，切换模拟 CPU 权限，并返回 sepc，供生成代码更新 pc。进入用户态的首次 sret 与系统调用返回使用同一硬件语义。
+执行到 `ecall` 时，QEMU 进入 `target/riscv/cpu_helper.c` 的 `riscv_cpu_do_interrupt`。它根据当前权限和异常原因号处理委派：如果异常交给 S 态，就保存 `sepc`、`scause` 以及返回所需的状态，更新中断使能位，并跳到 `stvec`。这一步对应客户机 GDB 随后看到的 `__alltraps`。
 
-TCG 把客户机 RISC-V 指令翻译为中间操作，再生成宿主 x86-64 代码；常用 TB 会缓存。宿主 GDB 在 trans_* 处观察的是翻译时刻，在 helper/异常处理函数处观察的是执行时刻。不能因为一次运行没再次进入翻译函数就认为指令没执行。
+返回时，`target/riscv/op_helper.c` 的 `helper_sret` 根据 `SPP` 确定返回权限，按 `SPIE` 恢复中断状态，取出 `sepc` 作为目标地址。客户机的 `__trapret` 负责恢复软件保存的寄存器，QEMU 的 `helper_sret` 则模拟处理器执行 `sret`。本次在 QEMU 10.2.1 的函数符号处停下，并在客户机的下一条用户指令再次停下，验证了这两层之间的衔接。
+
+TCG 先把 RISC-V 指令翻译为中间操作，再生成宿主机可执行代码；翻译块可以缓存。因此，宿主 GDB 停在 `trans_*` 看到的是翻译时刻，停在异常处理函数或 helper 看到的是执行时刻。不能因为某次运行没有重新进入 `trans_ecall`，就断定客户机没有执行 `ecall`。
 
 Lab 2 双重 GDB 地址翻译实验同样处于这个体系：已翻译代码发起访存，软件 TLB 命中时走快路径，未命中才进入 riscv_cpu_tlb_fill/get_physical_address。TB 缓存的是代码翻译，TLB 缓存的是地址映射，二者用途不同；修改页表后 sfence.vma 主要维护地址翻译的一致性。
 
-本次脚本同时记录客户机 ecall 前、__alltraps 入口、系统调用处理后、sret 前、用户返回地址，以及宿主 trans_ecall/trans_sret 和异常执行 helper。脚本自行从 ELF 反汇编找到指令地址，避免硬编码地址随编译变化而失效。
+此前的 `tools/debug_syscall.py` 批处理脚本记录了客户机 `ecall` 前、`__alltraps`、系统调用处理后、`sret` 前与返回用户态的状态，也记录了宿主 `trans_ecall`、`trans_sret` 和执行期 helper 的断点。脚本通过反汇编查找指令地址，以免把某次编译的地址写死。本次手动复现的截图见第 10 节；因为当前 QEMU 已去掉源码调试信息，截图只证明函数级断点与客户机执行路径，不证明源码级单步。
 
 调试中发现 QEMU 4.1.1 的远程 GDB 不能读取新版 gdb-multiarch 请求的 sstatus 寄存器，返回错误 14；改为从内核 Trap frame 与宿主 env->mstatus 观察 CSR 状态。另一个现象是对 ecall 执行 si 会直接停在用户返回地址，跳过预期的异常入口；对 sret 单步也未获得预期停点。最终在异常入口和用户返回地址设置临时断点，配合宿主 helper 断点观察边界，避免依赖旧版单步实现。
 
@@ -332,5 +372,5 @@ AI 协助排查过程：先根据报错判断是远程寄存器协议兼容问�
 | 模块四：exit/yield/kill | proc.c；exit/yield/spin/waitkill |
 | Challenge 1：COW 代码、测试、状态转换、Dirty COW 类问题 | cow.c、test_cow.c、cowtest.c；本报告第 13 节 |
 | Challenge 2：预加载时机与常见 OS 区别 | 本报告第 13 节前半部分 |
-| GDB 分支：执行流程、源码、TCG、有趣细节、AI 排查 | debug_syscall.py、双 GDB 日志；第 10、14 节 |
+| GDB 分支：执行流程、源码、TCG、有趣细节、AI 排查 | debug_syscall.py、双 GDB 日志、本机复现截图；第 10、14 节 |
 | Markdown 报告七项要求与分工 | 第 1～12 节及 COW 补充说明 |
